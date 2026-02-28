@@ -3,10 +3,15 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.decorators import api_view, throttle_classes
+#from libros.throttles import BurstRateThrottle, SustainedRateThrottle
+from rest_framework.decorators import permission_classes
+from rest_framework.permissions import IsAdminUser
+#from .external_services import GoogleBooksAPI
 
 from .models import Categoria, Autor, Libro, Prestamo
 from .serializers import (
-    CategoriaSerializer, AutorSerializer, 
+    CategoriaSerializer, AutorSerializer,
     LibroSerializer, PrestamoSerializer
 )
 
@@ -31,7 +36,7 @@ class CategoriaViewSet(viewsets.ModelViewSet):
 
 class AutorViewSet(viewsets.ModelViewSet):
     """ViewSet para Autores"""
-    
+
     queryset = Autor.objects.all()
     serializer_class = AutorSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
@@ -40,7 +45,7 @@ class AutorViewSet(viewsets.ModelViewSet):
     search_fields = ['nombre', 'apellido', 'biografia']
     ordering_fields = ['apellido', 'nombre', 'fecha_creacion']
     ordering = ['apellido', 'nombre']
-    
+
     @action(detail=True, methods=['get'])
     def libros(self, request, pk=None):
         """Endpoint personalizado: /api/autores/{id}/libros/"""
@@ -52,7 +57,7 @@ class AutorViewSet(viewsets.ModelViewSet):
 
 class LibroViewSet(viewsets.ModelViewSet):
     """ViewSet para Libros"""
-    
+
     queryset = Libro.objects.filter(activo=True).select_related('autor', 'categoria')
     serializer_class = LibroSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
@@ -61,8 +66,12 @@ class LibroViewSet(viewsets.ModelViewSet):
     search_fields = ['titulo', 'isbn', 'descripcion']
     ordering_fields = ['titulo', 'precio', 'fecha_publicacion', 'valoracion']
     ordering = ['-fecha_creacion']
-    
-    @action(detail=False, methods=['get'])
+    # throttle_classes = [
+    #     BurstRateThrottle,
+    #     SustainedRateThrottle,
+    # ]
+
+    @action(detail=False, methods=['get', 'post', 'put', 'patch', 'delete'])
     def disponibles(self, request):
         """Endpoint: /api/libros/disponibles/"""
         libros = self.queryset.filter(
@@ -71,8 +80,8 @@ class LibroViewSet(viewsets.ModelViewSet):
         )
         serializer = self.get_serializer(libros, many=True)
         return Response(serializer.data)
-    
-    @action(detail=True, methods=['post'])
+
+    @action(detail=True, methods=['post', 'put', 'patch'])
     def actualizar_stock(self, request, pk=None):
         """
         Endpoint: POST /api/libros/{id}/actualizar_stock/
@@ -80,7 +89,7 @@ class LibroViewSet(viewsets.ModelViewSet):
         """
         libro = self.get_object()
         cantidad = request.data.get('cantidad', 0)
-        
+
         try:
             cantidad = int(cantidad)
         except (ValueError, TypeError):
@@ -88,7 +97,7 @@ class LibroViewSet(viewsets.ModelViewSet):
                 {'error': 'La cantidad debe ser un número entero'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
+
         libro.actualizar_stock(cantidad)
         serializer = self.get_serializer(libro)
         return Response(serializer.data)
@@ -96,7 +105,7 @@ class LibroViewSet(viewsets.ModelViewSet):
 
 class PrestamoViewSet(viewsets.ModelViewSet):
     """ViewSet para Préstamos"""
-    
+
     queryset = Prestamo.objects.all().select_related('libro', 'usuario')
     serializer_class = PrestamoSerializer
     permission_classes = [IsAuthenticated]
@@ -104,12 +113,12 @@ class PrestamoViewSet(viewsets.ModelViewSet):
     filterset_fields = ['estado', 'usuario']
     ordering_fields = ['fecha_prestamo', 'fecha_devolucion_esperada']
     ordering = ['-fecha_prestamo']
-    
+
     def perform_create(self, serializer):
         """Al crear préstamo, asignar usuario actual y actualizar stock"""
         prestamo = serializer.save(usuario=self.request.user)
         prestamo.libro.actualizar_stock(-1)  # Reducir stock en 1
-    
+
     @action(detail=True, methods=['post'])
     def devolver(self, request, pk=None):
         """
@@ -117,21 +126,54 @@ class PrestamoViewSet(viewsets.ModelViewSet):
         Marca el préstamo como devuelto
         """
         from django.utils import timezone
-        
+
         prestamo = self.get_object()
-        
+
         if prestamo.estado == Prestamo.DEVUELTO:
             return Response(
                 {'error': 'Este préstamo ya fue devuelto'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
+
         prestamo.fecha_devolucion_real = timezone.now()
         prestamo.estado = Prestamo.DEVUELTO
         prestamo.save()
-        
+
         # Incrementar stock del libro
         prestamo.libro.actualizar_stock(1)
-        
+
         serializer = self.get_serializer(prestamo)
         return Response(serializer.data)
+
+# @api_view(['GET'])
+# @throttle_classes([BurstRateThrottle])
+# def api_intensiva(request):
+#     # Esta ruta tiene throttling especial
+#     return Response({'data': 'información'})
+# @api_view(['POST'])
+
+# @permission_classes([IsAdminUser])
+# def importar_desde_google_books(request):
+#     """Importar libro desde Google Books por ISBN"""
+#     isbn = request.data.get('isbn')
+
+#     if not isbn:
+#         return Response({
+#             'error': 'ISBN es requerido'
+#         }, status=400)
+
+#     # Buscar en Google Books
+#     data = GoogleBooksAPI.buscar_libro(isbn)
+
+#     if not data:
+#         return Response({
+#             'error': 'Libro no encontrado en Google Books'
+#         }, status=404)
+
+#     # Aquí puedes crear el libro automáticamente
+#     # o devolver los datos para que el usuario los complete
+
+#     return Response({
+#         'mensaje': 'Libro encontrado',
+#         'data': data
+#     }, status=200)
