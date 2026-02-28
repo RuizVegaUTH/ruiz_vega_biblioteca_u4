@@ -19,6 +19,8 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 from libros import web_views  # Importar vistas para páginas web de prueba
+from django.views.decorators.csrf import csrf_exempt
+from graphene_django.views import GraphQLView
 
 urlpatterns = [
     # Admin de Django
@@ -37,4 +39,5 @@ urlpatterns = [
     path('', web_views.home, name='home'),
     path('oauth/login/', web_views.oauth_login, name='oauth_login'),
     path('login/jwt/', web_views.jwt_login_page, name='jwt_login_page'),
+    path('graphql/', csrf_exempt(GraphQLView.as_view(graphiql=True))),
 ]

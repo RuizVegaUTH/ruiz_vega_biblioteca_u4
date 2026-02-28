@@ -44,13 +44,13 @@ def google_oauth_callback(request):
         token_url = 'https://oauth2.googleapis.com/token'
 
         google_config = settings.SOCIALACCOUNT_PROVIDERS['google']['APP']
-        REDIRECT_URI = "http://127.0.0.1:8000/api/auth/google/callback/"
+        redirect_uri = getattr(settings, 'OAUTH_REDIRECT_URI', 'http://127.0.0.1:8000/api/auth/google/callback/')
 
         token_data = {
             'code': code,
             'client_id': google_config['client_id'],
             'client_secret': google_config['secret'],
-            'redirect_uri': REDIRECT_URI,
+            'redirect_uri': redirect_uri, # Asegurarse de usar la misma URI que se registró en Google
             'grant_type': 'authorization_code'
         }
         print("REDIRECT_URI USADO:", settings.OAUTH_REDIRECT_URI)
@@ -195,7 +195,7 @@ def google_oauth_redirect(request):
 
     google_config = settings.SOCIALACCOUNT_PROVIDERS['google']['APP']
     scopes = settings.SOCIALACCOUNT_PROVIDERS['google']['SCOPE']
-    REDIRECT_URI = "http://127.0.0.1:8000/api/auth/google/callback/"
+    REDIRECT_URI = getattr(settings, 'OAUTH_REDIRECT_URI', 'https://127.0.0.1:8000/api/auth/google/callback/')
     # Construir parámetros
     params = {
         'client_id': google_config['client_id'],
